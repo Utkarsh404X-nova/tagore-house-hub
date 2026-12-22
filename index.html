@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#14532d">
+  <meta name="description" content="An independent student community hub for Tagore House.">
+  <title>Tagore House Hub | Student Community</title>
+  <link rel="stylesheet" href="styles.css">
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+</head>
+<body>
+<header class="topbar">
+  <a class="brand" href="#home"><span class="crest">T</span><span><b>TAGORE HOUSE HUB</b><small>Student Community • KV Sunjuwan</small></span></a>
+  <nav>
+    <a href="#leadership">Leadership</a><a href="#assembly">Assembly</a><a href="#events">Events</a>
+    <a href="#students">Students</a><a href="#proposals">Ideas</a>
+  </nav>
+  <button id="adminOpen" class="btn btn-light">Admin sign in</button>
+</header>
+
+<div class="notice"><b>Independent student initiative:</b> This website is not an official school website and is not affiliated with or endorsed by Kendriya Vidyalaya Sangathan or Kendriya Vidyalaya Sunjuwan.</div>
+
+<main>
+  <section id="home" class="hero">
+    <div>
+      <span class="eyebrow">ONE HOUSE · ONE TEAM · MANY ACHIEVEMENTS</span>
+      <h1>Welcome to<br><em>Tagore House</em></h1>
+      <p>A student community space for house leadership, assembly duties, competitions, announcements and shared achievements.</p>
+      <a class="btn btn-green" href="#events">Explore house activities ↓</a>
+    </div>
+    <aside class="hero-card">
+      <div class="spark">✦</div>
+      <p>“Where the mind is without fear and the head is held high.”</p>
+      <small>— Rabindranath Tagore</small>
+    </aside>
+  </section>
+
+  <section class="stats">
+    <article><strong id="statStudents">0</strong><span>Public student profiles</span></article>
+    <article><strong id="statEvents">0</strong><span>Events</span></article>
+    <article><strong id="statDuties">0</strong><span>Assembly duties</span></article>
+    <article><strong id="statPoints">0</strong><span>Total achievement points</span></article>
+  </section>
+
+  <section id="leadership" class="section">
+    <div class="section-head"><div><span class="eyebrow">THE HOUSE COUNCIL</span><h2>House Leadership</h2></div><p>Leadership details are displayed only after the administrator adds approved information.</p></div>
+    <div id="leadershipGrid" class="lead-grid"></div>
+  </section>
+
+  <section id="assembly" class="section soft">
+    <div class="section-head"><div><span class="eyebrow">BE READY · BE RESPONSIBLE</span><h2>Assembly Duties</h2></div><p>Check assigned roles, dates and preparation notes.</p></div>
+    <div id="dutiesGrid" class="card-grid"></div>
+  </section>
+
+  <section id="events" class="section">
+    <div class="section-head"><div><span class="eyebrow">PARTICIPATE · LEARN · GROW</span><h2>Competitions & Events</h2></div><p>House activities, selections, participation and results.</p></div>
+    <div id="eventsGrid" class="card-grid"></div>
+  </section>
+
+  <section id="announcements" class="section soft">
+    <div class="section-head"><div><span class="eyebrow">LATEST UPDATES</span><h2>Announcements</h2></div><p>Important student-community updates.</p></div>
+    <div id="announcementsGrid" class="card-grid"></div>
+  </section>
+
+  <section id="students" class="section">
+    <div class="section-head"><div><span class="eyebrow">EVERY CONTRIBUTION COUNTS</span><h2>Student Leaderboard</h2></div><p>All approved public profiles are listed in rank order. Equal scores share the same rank.</p></div>
+    <div class="table-wrap"><table><thead><tr><th>Rank</th><th>Student</th><th>Class</th><th>Participation</th><th>Wins</th><th>Points</th></tr></thead><tbody id="leaderboardBody"><tr><td colspan="6">Loading…</td></tr></tbody></table></div>
+    <p class="privacy-note">Only approved display names, class and achievement totals are shown. Do not publish phone numbers, addresses, private records or student photos without appropriate permission and consent.</p>
+  </section>
+
+  <section id="proposals" class="section soft">
+    <div class="section-head"><div><span class="eyebrow">YOUR VOICE MATTERS</span><h2>Share a House Idea</h2></div><p>Suggest an activity or improvement. Submissions are reviewed by the administrator before publication.</p></div>
+    <form id="proposalForm" class="proposal-form">
+      <label>Your name (optional)<input name="display_name" maxlength="60" placeholder="You may leave this blank"></label>
+      <label>Idea title<input name="title" required maxlength="100" placeholder="e.g. Inter-class quiz"></label>
+      <label>Your suggestion<textarea name="description" required maxlength="1000" rows="4" placeholder="Describe your idea…"></textarea></label>
+      <button class="btn btn-green">Submit idea</button><p id="proposalMessage" class="status" role="status"></p>
+    </form>
+  </section>
+
+  <section id="adminPanel" class="section admin-area" hidden>
+    <div class="section-head"><div><span class="eyebrow">PRIVATE ADMIN AREA</span><h2>Manage Tagore House Hub</h2></div><button id="logout" class="btn btn-light">Sign out</button></div>
+    <p class="admin-warning">Admin access is restricted to accounts manually approved by the site owner. Use sample records until the appropriate permissions for real student information are in place.</p>
+    <div class="admin-grid">
+      <form id="studentForm" class="panel"><h3>Add student profile</h3>
+        <label>Display name<input name="name" required maxlength="80"></label>
+        <label>Class / section<input name="class_name" required maxlength="12" placeholder="XI-A"></label>
+        <label>Participation count<input name="participation" type="number" min="0" value="0"></label>
+        <label>Competition wins<input name="wins" type="number" min="0" value="0"></label>
+        <label>Extra achievement points<input name="achievement_points" type="number" min="0" value="0"></label>
+        <label class="check"><input name="display_public" type="checkbox"> Show on public leaderboard (only with permission)</label>
+        <button class="btn btn-green">Save student</button>
+      </form>
+      <form id="leaderForm" class="panel"><h3>Update leadership</h3>
+        <label>Position<select name="role" id="leaderRole"></select></label>
+        <label>Student display name<input name="student_name" maxlength="80" placeholder="Leave blank to clear"></label>
+        <label>Class / section<input name="class_name" maxlength="12" placeholder="XI-A"></label>
+        <label>Photo URL (optional)<input name="photo_url" type="url" placeholder="https://…"></label>
+        <button class="btn btn-green">Save position</button>
+      </form>
+      <form id="dutyForm" class="panel"><h3>Add assembly duty</h3>
+        <label>Duty / activity<input name="title" required maxlength="100"></label>
+        <label>Assigned student(s)<input name="assigned_to" required maxlength="150"></label>
+        <label>Date<input name="duty_date" type="date"></label>
+        <label>Preparation notes<textarea name="notes" rows="3" maxlength="1000"></textarea></label>
+        <button class="btn btn-green">Add duty</button>
+      </form>
+      <form id="eventForm" class="panel"><h3>Add competition / event</h3>
+        <label>Event name<input name="title" required maxlength="100"></label>
+        <label>Date<input name="event_date" type="date"></label>
+        <label>Status<input name="status" maxlength="40" placeholder="Upcoming / Completed"></label>
+        <label>Details<textarea name="details" rows="3" maxlength="1000"></textarea></label>
+        <button class="btn btn-green">Add event</button>
+      </form>
+      <form id="announcementForm" class="panel"><h3>Publish announcement</h3>
+        <label>Heading<input name="title" required maxlength="100"></label>
+        <label>Message<textarea name="body" required maxlength="1500" rows="4"></textarea></label>
+        <button class="btn btn-green">Publish</button>
+      </form>
+    </div>
+    <div class="panel moderation"><h3>House idea submissions</h3><p class="muted">Review incoming suggestions. Approve only appropriate content for public display.</p><div id="proposalAdminList">No submissions loaded.</div></div>
+    <div class="panel moderation"><h3>Manage existing records</h3><p class="muted">Remove records that were entered incorrectly or are no longer needed.</p><div id="manageLists" class="manage-grid"></div></div>
+    <p id="adminMessage" class="status" role="status"></p>
+  </section>
+</main>
+
+<footer><b>TAGORE HOUSE HUB</b><span>Independent student community initiative</span><small>Not an official school website. Built to celebrate teamwork and student participation.</small></footer>
+
+<dialog id="loginDialog">
+  <form id="loginForm" class="login-form">
+    <button type="button" id="loginClose" class="close" aria-label="Close">×</button>
+    <span class="eyebrow">RESTRICTED ACCESS</span><h2>Administrator sign in</h2>
+    <label>Email<input name="email" type="email" autocomplete="username" required></label>
+    <label>Password<input name="password" type="password" autocomplete="current-password" required></label>
+    <button class="btn btn-green">Sign in</button><p id="loginMessage" class="status" role="status"></p>
+  </form>
+</dialog>
+<script src="app.js"></script>
+</body>
+</html>
