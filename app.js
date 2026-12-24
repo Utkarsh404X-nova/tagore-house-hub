@@ -1,4 +1,3 @@
-
 // Tagore House Hub
 // Frontend uses only the Supabase publishable key.
 // NEVER add a service_role or secret key here.
@@ -40,6 +39,12 @@ let cache = {
 
 let isAdmin = false;
 let currentStudent = null;
+
+const IMAGE_BUCKET = "hub-images";
+const MAX_IMAGE_SIZE = 5 * 1024 * 1024;
+
+let currentHomepageImagePath = null;
+let imageControlsBound = false;
 
 // --------------------------------------------------
 // GENERAL HELPERS
@@ -131,22 +136,26 @@ function formatDate(value) {
 // --------------------------------------------------
 
 function render() {
-  $("leadershipGrid").innerHTML = ROLES.map(role => {
-    const x = cache.leadership.find(v => v.role === role);
+  const leadershipGrid = $("leadershipGrid");
 
-    const image = x?.photo_url
-      ? `<img class="avatar" src="${esc(x.photo_url)}" alt="${esc(x?.student_name || role)}" loading="lazy" referrerpolicy="no-referrer">`
-      : `<div class="avatar">T</div>`;
+  if (leadershipGrid) {
+    leadershipGrid.innerHTML = ROLES.map(role => {
+      const x = cache.leadership.find(v => v.role === role);
 
-    return `
-      <article class="leader-card">
-        ${image}
-        <h3>${esc(role)}</h3>
-        <p>${x?.student_name ? esc(x.student_name) : "To be announced"}</p>
-        <p>${x?.class_name ? esc(x.class_name) : ""}</p>
-      </article>
-    `;
-  }).join("");
+      const image = x?.photo_url
+        ? `<img class="avatar" src="${esc(x.photo_url)}" alt="${esc(x?.student_name || role)}" loading="lazy" referrerpolicy="no-referrer">`
+        : `<div class="avatar">T</div>`;
+
+      return `
+        <article class="leader-card">
+          ${image}
+          <h3>${esc(role)}</h3>
+          <p>${x?.student_name ? esc(x.student_name) : "To be announced"}</p>
+          <p>${x?.class_name ? esc(x.class_name) : ""}</p>
+        </article>
+      `;
+    }).join("");
+  }
 
   const list = (items, kind) => items.length
     ? items.map(x => `
@@ -162,42 +171,61 @@ function render() {
       `).join("")
     : emptyCard("Nothing has been published here yet.");
 
-  $("dutiesGrid").innerHTML = list(cache.duties, "duty");
-  $("eventsGrid").innerHTML = list(cache.events, "event");
+  if ($("dutiesGrid")) {
+    $("dutiesGrid").innerHTML = list(cache.duties, "duty");
+  }
 
-  $("announcementsGrid").innerHTML = cache.announcements.length
-    ? cache.announcements.map(x => `
-        <article class="info-card">
-          <span class="tag">ANNOUNCEMENT</span>
-          <h3>${esc(x.title)}</h3>
-          <p>${esc(x.body)}</p>
-          <p>${formatDate(x.created_at)}</p>
-        </article>
-      `).join("")
-    : emptyCard("No announcements yet.");
+  if ($("eventsGrid")) {
+    $("eventsGrid").innerHTML = list(cache.events, "event");
+  }
+
+  if ($("announcementsGrid")) {
+    $("announcementsGrid").innerHTML = cache.announcements.length
+      ? cache.announcements.map(x => `
+          <article class="info-card">
+            <span class="tag">ANNOUNCEMENT</span>
+            <h3>${esc(x.title)}</h3>
+            <p>${esc(x.body)}</p>
+            <p>${formatDate(x.created_at)}</p>
+          </article>
+        `).join("")
+      : emptyCard("No announcements yet.");
+  }
 
   const ranks = ranked(cache.students);
 
-  $("leaderboardBody").innerHTML = ranks.length
-    ? ranks.map(s => `
-        <tr>
-          <td>${s.rank}</td>
-          <td>${esc(s.name)}</td>
-          <td>${esc(s.class_name)}</td>
-          <td>${Number(s.participation || 0)}</td>
-          <td>${Number(s.wins || 0)}</td>
-          <td><b>${s.points}</b></td>
-        </tr>
-      `).join("")
-    : `<tr><td colspan="6">No public student profiles have been added.</td></tr>`;
+  if ($("leaderboardBody")) {
+    $("leaderboardBody").innerHTML = ranks.length
+      ? ranks.map(s => `
+          <tr>
+            <td>${s.rank}</td>
+            <td>${esc(s.name)}</td>
+            <td>${esc(s.class_name)}</td>
+            <td>${Number(s.participation || 0)}</td>
+            <td>${Number(s.wins || 0)}</td>
+            <td><b>${s.points}</b></td>
+          </tr>
+        `).join("")
+      : `<tr><td colspan="6">No public student profiles have been added.</td></tr>`;
+  }
 
-  $("statStudents").textContent = cache.students.length;
-  $("statEvents").textContent = cache.events.length;
-  $("statDuties").textContent =
-    cache.duties.filter(x => x.duty_date).length;
+  if ($("statStudents")) {
+    $("statStudents").textContent = cache.students.length;
+  }
 
-  $("statPoints").textContent =
-    cache.students.reduce((n, s) => n + points(s), 0);
+  if ($("statEvents")) {
+    $("statEvents").textContent = cache.events.length;
+  }
+
+  if ($("statDuties")) {
+    $("statDuties").textContent =
+      cache.duties.filter(x => x.duty_date).length;
+  }
+
+  if ($("statPoints")) {
+    $("statPoints").textContent =
+      cache.students.reduce((n, student) => n + points(student), 0);
+  }
 
   if (isAdmin) renderAdminLists();
 }
@@ -222,7 +250,7 @@ async function loadAll() {
       events,
       announcements
     ] = await Promise.all([
-      fetchTable("students_public"),
+      fetchTable(isAdmin ? "students" : "students_public"),
       fetchTable("leadership"),
       fetchTable("assembly_duties"),
       fetchTable("events"),
@@ -238,15 +266,390 @@ async function loadAll() {
       announcements
     };
 
+    await loadSiteImages();
     render();
+
   } catch (e) {
-    console.error(e);
+    console.error("Website data loading error:", e);
     setStatus("adminMessage", "Could not load database: " + e.message);
   }
 }
 
+// --------------------------------------------------
+// ADMIN-MANAGED WEBSITE IMAGES
+// --------------------------------------------------
+
+function getHomepageImageElement() {
+  return document.querySelector(".hero-image img");
+}
+
+async function loadSiteImages() {
+  if (!db) return;
+
+  const { data, error } = await db
+    .from("site_images")
+    .select("image_key, storage_path")
+    .eq("image_key", "homepage")
+    .maybeSingle();
+
+  if (error) {
+    console.warn("Homepage image setting could not be loaded:", error.message);
+    return;
+  }
+
+  currentHomepageImagePath = data?.storage_path || null;
+
+  if (data?.storage_path) {
+    const { data: publicData } = db.storage
+      .from(IMAGE_BUCKET)
+      .getPublicUrl(data.storage_path);
+
+    const img = getHomepageImageElement();
+
+    if (img && publicData?.publicUrl) {
+      img.src = publicData.publicUrl;
+      img.style.display = "block";
+    }
+  }
+}
+
+function imageFileIsValid(file) {
+  if (!file) return "Please choose an image.";
+
+  if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) {
+    return "Use a JPG, PNG, or WEBP image.";
+  }
+
+  if (file.size > MAX_IMAGE_SIZE) {
+    return "Image must be 5 MB or smaller.";
+  }
+
+  return "";
+}
+
+function createImagePath(file, prefix) {
+  const extension = file.type === "image/png"
+    ? "png"
+    : file.type === "image/webp" ? "webp" : "jpg";
+
+  return `${prefix}/${Date.now()}-${crypto.randomUUID()}.${extension}`;
+}
+
+async function uploadImage(file, prefix) {
+  const validationError = imageFileIsValid(file);
+  if (validationError) throw new Error(validationError);
+
+  const path = createImagePath(file, prefix);
+
+  const { error } = await db.storage
+    .from(IMAGE_BUCKET)
+    .upload(path, file, {
+      cacheControl: "3600",
+      contentType: file.type,
+      upsert: false
+    });
+
+  if (error) throw error;
+
+  const { data } = db.storage
+    .from(IMAGE_BUCKET)
+    .getPublicUrl(path);
+
+  return {
+    path,
+    url: data.publicUrl
+  };
+}
+
+async function removeStoredImage(path) {
+  if (!path) return;
+
+  const { error } = await db.storage
+    .from(IMAGE_BUCKET)
+    .remove([path]);
+
+  if (error) {
+    console.warn("Old image could not be removed:", error.message);
+  }
+}
+
+function renderImageManagement() {
+  const host = $("imageManagementPanel");
+  if (!host || !isAdmin) return;
+
+  const roleOptions = ROLES.map(role =>
+    `<option value="${esc(role)}">${esc(role)}</option>`
+  ).join("");
+
+  host.innerHTML = `
+    <div class="manage-box">
+      <h4>Homepage main photograph</h4>
+      <p class="muted">Upload or replace the large Tagore House homepage photograph. JPG, PNG, or WEBP; maximum 5 MB.</p>
+
+      <div class="manage-row">
+        <input
+          id="homepageImageFile"
+          type="file"
+          accept="image/jpeg,image/png,image/webp"
+        >
+
+        <button
+          type="button"
+          class="approve-btn"
+          id="uploadHomepageImage"
+        >Upload / Replace</button>
+
+        <button
+          type="button"
+          class="delete-btn"
+          id="deleteHomepageImage"
+        >Remove custom image</button>
+      </div>
+
+      <p id="homepageImageStatus" class="muted" role="status"></p>
+    </div>
+
+    <div class="manage-box">
+      <h4>Student council photographs</h4>
+      <p class="muted">Choose a council position, then upload its photograph. The existing position name and class details are preserved.</p>
+
+      <div class="manage-row">
+        <select id="councilImageRole">${roleOptions}</select>
+
+        <input
+          id="councilImageFile"
+          type="file"
+          accept="image/jpeg,image/png,image/webp"
+        >
+
+        <button
+          type="button"
+          class="approve-btn"
+          id="uploadCouncilImage"
+        >Upload / Replace</button>
+
+        <button
+          type="button"
+          class="delete-btn"
+          id="deleteCouncilImage"
+        >Remove photo</button>
+      </div>
+
+      <p id="councilImageStatus" class="muted" role="status"></p>
+    </div>
+  `;
+
+  if (imageControlsBound) return;
+  imageControlsBound = true;
+
+  const stableAdminHost = $("manageLists");
+
+  stableAdminHost.addEventListener("click", async event => {
+    const button = event.target.closest("button");
+    if (!button) return;
+
+    // Upload or replace homepage image
+    if (button.id === "uploadHomepageImage") {
+      const file = $("homepageImageFile")?.files?.[0];
+      const status = $("homepageImageStatus");
+
+      if (!file) {
+        if (status) status.textContent = "Choose an image first.";
+        return;
+      }
+
+      button.disabled = true;
+
+      if (status) status.textContent = "Uploading image...";
+
+      try {
+        const uploaded = await uploadImage(file, "homepage");
+
+        const { data: { user } } = await db.auth.getUser();
+
+        const { error } = await db.from("site_images").upsert({
+          image_key: "homepage",
+          storage_path: uploaded.path,
+          updated_at: new Date().toISOString(),
+          updated_by: user?.id || null
+        }, {
+          onConflict: "image_key"
+        });
+
+        if (error) {
+          await removeStoredImage(uploaded.path);
+          throw error;
+        }
+
+        const oldPath = currentHomepageImagePath;
+        currentHomepageImagePath = uploaded.path;
+
+        const img = getHomepageImageElement();
+
+        if (img) {
+          img.src = uploaded.url;
+          img.style.display = "block";
+        }
+
+        if (oldPath && oldPath !== uploaded.path) {
+          await removeStoredImage(oldPath);
+        }
+
+        if (status) {
+          status.textContent = "Homepage photograph updated.";
+        }
+
+        $("homepageImageFile").value = "";
+
+      } catch (error) {
+        if (status) {
+          status.textContent = "Upload failed: " + error.message;
+        }
+
+      } finally {
+        button.disabled = false;
+      }
+    }
+
+    // Remove homepage image
+    if (button.id === "deleteHomepageImage") {
+      if (!confirm("Remove the custom homepage photograph?")) return;
+
+      const status = $("homepageImageStatus");
+      button.disabled = true;
+
+      try {
+        const { error } = await db
+          .from("site_images")
+          .delete()
+          .eq("image_key", "homepage");
+
+        if (error) throw error;
+
+        await removeStoredImage(currentHomepageImagePath);
+        currentHomepageImagePath = null;
+
+        const img = getHomepageImageElement();
+
+        if (img) {
+          img.src = "images/tagore-house.jpg";
+          img.style.display = "block";
+        }
+
+        if (status) {
+          status.textContent = "Custom homepage photograph removed. The default image will be used.";
+        }
+
+      } catch (error) {
+        if (status) {
+          status.textContent = "Could not remove image: " + error.message;
+        }
+
+      } finally {
+        button.disabled = false;
+      }
+    }
+
+    // Upload or replace council photograph
+    if (button.id === "uploadCouncilImage") {
+      const role = $("councilImageRole")?.value;
+      const file = $("councilImageFile")?.files?.[0];
+      const status = $("councilImageStatus");
+
+      if (!file) {
+        if (status) status.textContent = "Choose an image first.";
+        return;
+      }
+
+      button.disabled = true;
+
+      if (status) {
+        status.textContent = "Uploading council photograph...";
+      }
+
+      try {
+        const uploaded = await uploadImage(file, "council");
+
+        const existing = cache.leadership.find(
+          item => item.role === role
+        ) || {};
+
+        const { error } = await db.from("leadership").upsert({
+          role,
+          student_name: existing.student_name || null,
+          class_name: existing.class_name || null,
+          photo_url: uploaded.url
+        }, {
+          onConflict: "role"
+        });
+
+        if (error) {
+          await removeStoredImage(uploaded.path);
+          throw error;
+        }
+
+        await loadAll();
+
+        if (status) {
+          status.textContent = `${role} photograph updated.`;
+        }
+
+        $("councilImageFile").value = "";
+
+      } catch (error) {
+        if (status) {
+          status.textContent = "Upload failed: " + error.message;
+        }
+
+      } finally {
+        button.disabled = false;
+      }
+    }
+
+    // Remove council photograph
+    if (button.id === "deleteCouncilImage") {
+      const role = $("councilImageRole")?.value;
+      const status = $("councilImageStatus");
+
+      if (!confirm(`Remove the photograph for ${role}?`)) return;
+
+      button.disabled = true;
+
+      try {
+        const { error } = await db
+          .from("leadership")
+          .update({ photo_url: null })
+          .eq("role", role);
+
+        if (error) throw error;
+
+        await loadAll();
+
+        if (status) {
+          status.textContent = `${role} photograph removed.`;
+        }
+
+      } catch (error) {
+        if (status) {
+          status.textContent = "Could not remove photograph: " + error.message;
+        }
+
+      } finally {
+        button.disabled = false;
+      }
+    }
+  });
+}
+
+// --------------------------------------------------
+// ROLE OPTIONS
+// --------------------------------------------------
+
 function fillRoles() {
-  $("leaderRole").innerHTML = ROLES
+  const roleSelect = $("leaderRole");
+  if (!roleSelect) return;
+
+  roleSelect.innerHTML = ROLES
     .map(r => `<option>${esc(r)}</option>`)
     .join("");
 }
@@ -267,27 +670,40 @@ async function ensureAdmin() {
     .maybeSingle();
 
   if (error) throw error;
+
   return Boolean(data);
 }
 
-function showAdminPanel() {
+async function showAdminPanel() {
   isAdmin = true;
 
-  $("adminPanel").hidden = false;
-  $("adminOpen").textContent = "Admin signed in";
+  if ($("adminPanel")) {
+    $("adminPanel").hidden = false;
+  }
 
-  loadAll();
+  if ($("adminOpen")) {
+    $("adminOpen").textContent = "Admin signed in";
+  }
+
+  await loadAll();
 }
 
 function hideAdminPanel() {
   isAdmin = false;
 
-  if ($("adminPanel")) $("adminPanel").hidden = true;
-  if ($("adminOpen")) $("adminOpen").textContent = "Admin sign in";
+  if ($("adminPanel")) {
+    $("adminPanel").hidden = true;
+  }
+
+  if ($("adminOpen")) {
+    $("adminOpen").textContent = "Admin sign in";
+  }
 }
 
 $("adminOpen").addEventListener("click", () => {
-  if (!$("loginDialog").open) $("loginDialog").showModal();
+  if (!$("loginDialog").open) {
+    $("loginDialog").showModal();
+  }
 });
 
 $("loginClose").addEventListener("click", () => {
@@ -319,16 +735,22 @@ $("loginForm").addEventListener("submit", async e => {
 
     if (!allowed) {
       await db.auth.signOut();
+
       setStatus(
         "loginMessage",
         "This account has not been approved as an administrator."
       );
+
       return;
     }
 
     $("loginDialog").close();
-    showAdminPanel();
-    $("adminPanel").scrollIntoView({ behavior: "smooth" });
+
+    await showAdminPanel();
+
+    $("adminPanel")?.scrollIntoView({
+      behavior: "smooth"
+    });
 
   } catch (err) {
     setStatus("loginMessage", err.message);
@@ -347,14 +769,18 @@ $("logout").addEventListener("click", async () => {
 // --------------------------------------------------
 
 function formRow(form) {
-  const obj = Object.fromEntries(new FormData(form).entries());
+  const obj = Object.fromEntries(
+    new FormData(form).entries()
+  );
 
   for (const k of [
     "participation",
     "wins",
     "achievement_points"
   ]) {
-    if (k in obj) obj[k] = Number(obj[k] || 0);
+    if (k in obj) {
+      obj[k] = Number(obj[k] || 0);
+    }
   }
 
   if ("display_public" in obj) {
@@ -362,7 +788,9 @@ function formRow(form) {
   }
 
   for (const k of ["duty_date", "event_date"]) {
-    if (obj[k] === "") obj[k] = null;
+    if (obj[k] === "") {
+      obj[k] = null;
+    }
   }
 
   return obj;
@@ -372,17 +800,23 @@ async function saveForm(formId, table, success) {
   const form = $(formId);
   const row = formRow(form);
 
-  const { error } = await db.from(table).insert(row);
+  const { error } = await db
+    .from(table)
+    .insert(row);
 
   if (error) throw error;
 
   form.reset();
+
   setStatus("adminMessage", success);
+
   await loadAll();
 }
 
 async function deleteRecord(table, id) {
-  if (!confirm("Delete this record? This cannot be undone.")) return;
+  if (!confirm("Delete this record? This cannot be undone.")) {
+    return;
+  }
 
   const { error } = await db
     .from(table)
@@ -395,6 +829,7 @@ async function deleteRecord(table, id) {
   }
 
   setStatus("adminMessage", "Record deleted.");
+
   await loadAll();
 }
 
@@ -414,11 +849,13 @@ function renderAdminLists() {
     return `
       <div class="manage-box">
         <h4>${label}</h4>
+
         ${
           rows.length
             ? rows.map(x => `
                 <div class="manage-row">
                   <span>${esc(x[key])}</span>
+
                   <button
                     class="delete-btn"
                     data-table="${table}"
@@ -436,6 +873,11 @@ function renderAdminLists() {
     ${normalLists}
 
     <div class="manage-box">
+      <h4>Website image management</h4>
+      <div id="imageManagementPanel">Loading image controls...</div>
+    </div>
+
+    <div class="manage-box">
       <h4>Student registration approvals</h4>
       <div id="studentApprovalList">Loading student requests...</div>
     </div>
@@ -445,6 +887,8 @@ function renderAdminLists() {
       <div id="adminChatList">Loading chat messages...</div>
     </div>
   `;
+
+  renderImageManagement();
 
   $("manageLists")
     .querySelectorAll("[data-table]")
@@ -458,6 +902,10 @@ function renderAdminLists() {
   loadStudentApprovals();
   loadAdminChat();
 }
+
+// --------------------------------------------------
+// IDEA / PROPOSAL MODERATION
+// --------------------------------------------------
 
 async function loadProposals() {
   if (!db || !isAdmin) return;
@@ -482,17 +930,21 @@ async function loadProposals() {
             ${esc(p.display_name || "Anonymous")}
             <small>(${esc(p.status)})</small>
           </span>
+
           <span>
             ${
               p.status === "pending"
                 ? `<button class="approve-btn" data-approve="${esc(p.id)}">Approve</button>`
                 : ""
             }
-            <button class="delete-btn" data-proposal-delete="${esc(p.id)}">
-              Delete
-            </button>
+
+            <button
+              class="delete-btn"
+              data-proposal-delete="${esc(p.id)}"
+            >Delete</button>
           </span>
         </div>
+
         <p class="muted">${esc(p.description)}</p>
       `).join("")
     : "No idea submissions yet.";
@@ -556,6 +1008,7 @@ async function loadStudentApprovals() {
   if (!data || !data.length) {
     $("studentApprovalList").textContent =
       "There are no pending student registrations.";
+
     return;
   }
 
@@ -627,6 +1080,7 @@ async function reviewStudent(userId, status) {
   }
 
   setStatus("adminMessage", `Student ${status}.`);
+
   await loadStudentApprovals();
 }
 
@@ -674,11 +1128,13 @@ async function loadAdminChat() {
       <div class="manage-row">
         <b>${esc(names.get(m.user_id) || "Student")}</b>
         <small>${formatDate(m.created_at)}</small>
+
         <button
           class="delete-btn"
           data-chat-delete="${esc(m.id)}"
         >Delete message</button>
       </div>
+
       <p>${esc(m.message)}</p>
     </div>
   `).join("");
@@ -711,8 +1167,13 @@ async function loadAdminChat() {
 function hideStudentPanels() {
   currentStudent = null;
 
-  if ($("studentChatPanel")) $("studentChatPanel").hidden = true;
-  if ($("studentAuthPanel")) $("studentAuthPanel").hidden = false;
+  if ($("studentChatPanel")) {
+    $("studentChatPanel").hidden = true;
+  }
+
+  if ($("studentAuthPanel")) {
+    $("studentAuthPanel").hidden = false;
+  }
 }
 
 async function showStudentAccount(user) {
@@ -733,6 +1194,7 @@ async function showStudentAccount(user) {
     studentMessage(
       "This account does not have a student registration. Use the student registration form or the admin login if you are an administrator."
     );
+
     return;
   }
 
@@ -741,18 +1203,22 @@ async function showStudentAccount(user) {
   if (profile.status === "pending") {
     $("studentChatPanel").hidden = true;
     $("studentAuthPanel").hidden = false;
+
     studentMessage(
       "Your registration is waiting for admin approval. Chat access will open after approval."
     );
+
     return;
   }
 
   if (profile.status === "rejected") {
     $("studentChatPanel").hidden = true;
     $("studentAuthPanel").hidden = false;
+
     studentMessage(
       "Your registration was not approved. Please contact your House administrator."
     );
+
     return;
   }
 
@@ -764,7 +1230,9 @@ async function showStudentAccount(user) {
   $("studentAuthPanel").hidden = true;
   $("studentChatPanel").hidden = false;
 
-  chatMessage(`Signed in as ${profile.full_name} — Class ${profile.class_name}.`);
+  chatMessage(
+    `Signed in as ${profile.full_name} — Class ${profile.class_name}.`
+  );
 
   await loadStudentChat();
 }
@@ -933,7 +1401,9 @@ $("chatForm").addEventListener("submit", async e => {
   }
 
   form.reset();
+
   chatMessage("Message sent.");
+
   await loadStudentChat();
 });
 
@@ -942,6 +1412,7 @@ $("studentLogout").addEventListener("click", async () => {
 
   hideStudentPanels();
   hideAdminPanel();
+
   studentMessage("You have signed out.");
 });
 
@@ -958,6 +1429,7 @@ $("studentForm").addEventListener("submit", async e => {
       "students",
       "Student profile saved."
     );
+
   } catch (x) {
     setStatus("adminMessage", x.message);
   }
@@ -972,6 +1444,7 @@ $("dutyForm").addEventListener("submit", async e => {
       "assembly_duties",
       "Assembly duty added."
     );
+
   } catch (x) {
     setStatus("adminMessage", x.message);
   }
@@ -981,7 +1454,12 @@ $("eventForm").addEventListener("submit", async e => {
   e.preventDefault();
 
   try {
-    await saveForm("eventForm", "events", "Event added.");
+    await saveForm(
+      "eventForm",
+      "events",
+      "Event added."
+    );
+
   } catch (x) {
     setStatus("adminMessage", x.message);
   }
@@ -996,6 +1474,7 @@ $("announcementForm").addEventListener("submit", async e => {
       "announcements",
       "Announcement published."
     );
+
   } catch (x) {
     setStatus("adminMessage", x.message);
   }
@@ -1008,15 +1487,27 @@ $("leaderForm").addEventListener("submit", async e => {
     new FormData(e.currentTarget).entries()
   );
 
+  const existingLeader = cache.leadership.find(
+    item => item.role === row.role
+  );
+
+  if (!row.photo_url && existingLeader?.photo_url) {
+    row.photo_url = existingLeader.photo_url;
+  }
+
   try {
     const { error } = await db
       .from("leadership")
-      .upsert(row, { onConflict: "role" });
+      .upsert(row, {
+        onConflict: "role"
+      });
 
     if (error) throw error;
 
     e.currentTarget.reset();
+
     setStatus("adminMessage", "Leadership position updated.");
+
     await loadAll();
 
   } catch (x) {
@@ -1032,6 +1523,7 @@ $("proposalForm").addEventListener("submit", async e => {
       "proposalMessage",
       "Ideas can be submitted after the site database is connected."
     );
+
     return;
   }
 
@@ -1040,11 +1532,14 @@ $("proposalForm").addEventListener("submit", async e => {
   );
 
   try {
-    const { error } = await db.from("proposals").insert(row);
+    const { error } = await db
+      .from("proposals")
+      .insert(row);
 
     if (error) throw error;
 
     e.currentTarget.reset();
+
     setStatus(
       "proposalMessage",
       "Thanks! Your idea has been submitted for admin review."
@@ -1069,17 +1564,18 @@ async function restoreSession() {
     const { data: { user } } = await db.auth.getUser();
 
     if (!user) {
-      render();
+      await loadAll();
       return;
     }
 
     const admin = await ensureAdmin();
 
     if (admin) {
-      showAdminPanel();
+      await showAdminPanel();
       return;
     }
 
+    await loadAll();
     await showStudentAccount(user);
 
   } catch (error) {
@@ -1093,5 +1589,4 @@ async function restoreSession() {
 // --------------------------------------------------
 
 fillRoles();
-loadAll();
 restoreSession();
