@@ -1,7 +1,7 @@
 // Add only the Supabase Project URL and publishable/anon key here.
 // NEVER place a service_role or secret key in browser code or a public repository.
-const SUPABASE_URL = "";
-const SUPABASE_ANON_KEY = "";
+const SUPABASE_URL = "https://diayywipunanyrwhppxu.supabase.co";
+const SUPABASE_ANON_KEY = "sb_publishable_Tr9NIk2TXIXoMqzr69OxOQ_P515pysI";
 const backendReady = Boolean(SUPABASE_URL && SUPABASE_ANON_KEY && window.supabase);
 const db = backendReady ? window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY) : null;
 
